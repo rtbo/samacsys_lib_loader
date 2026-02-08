@@ -215,10 +215,12 @@ pub async fn handle_archive(
     config: &Config,
 ) -> anyhow::Result<()> {
     for entry in archive.entries() {
+        let entry_path = Path::new(entry.name());
+        let file_name = entry_path.file_name().unwrap();
         match entry.kind() {
             crate::samac::EntryKind::KicadSym => {
                 let output_path = config.symbol_file(libname);
-                log::info!("Extracting symbol {} to {:?}", entry.name(), output_path);
+                log::info!("Extracting symbol {}\n -> {}", color::green(&file_name.to_string_lossy()), color::blue(&output_path.display()));
                 if output_path.exists() {
                     // merge the existing symbol file with the new one
                     let sym_content = archive.extract_to_string(entry).await?;
@@ -231,26 +233,14 @@ pub async fn handle_archive(
             }
             crate::samac::EntryKind::KicadMod => {
                 let output_dir = config.footprint_dir(libname);
-                let entry_path = Path::new(entry.name());
-                let file_name = entry_path.file_name().unwrap();
                 let output_path = output_dir.join(file_name);
-                log::info!(
-                    "Extracting footprint {} to {:?}",
-                    file_name.to_string_lossy(),
-                    output_dir
-                );
+                log::info!("Extracting footprint {}\n -> {}", color::green(&file_name.to_string_lossy()), color::blue(&output_path.display()));
                 archive.extract_to_path(entry, output_path).await?;
             }
             crate::samac::EntryKind::Stp3d | crate::samac::EntryKind::Wrl3d => {
                 let output_dir = config.model3d_dir(libname);
-                let entry_path = Path::new(entry.name());
-                let file_name = entry_path.file_name().unwrap();
                 let output_path = output_dir.join(file_name);
-                log::info!(
-                    "Extracting 3D model {} to {:?}",
-                    file_name.to_string_lossy(),
-                    output_dir
-                );
+                log::info!("Extracting 3D model {}\n -> {}", color::green(&file_name.to_string_lossy()), color::blue(&output_path.display()));
                 archive.extract_to_path(entry, output_path).await?;
             }
         }

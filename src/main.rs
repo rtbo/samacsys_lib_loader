@@ -72,17 +72,19 @@ async fn run() -> anyhow::Result<()> {
                 kind: EventKind::Access(AccessKind::Close(AccessMode::Write)),
                 paths,
                 ..
-            } => {
+            } if paths.len() > 0 => {
                 let samac_file = Archive::read_from_file(&paths[0]).await;
+                let filename = paths[0].file_name().unwrap_or_default().to_string_lossy();
                 match samac_file {
                     Ok(archive) => {
-                        log::info!("Processed SamacSys component: {:?}", paths[0]);
+                        log::info!("Processing SamacSys archive: {}", color::green(&filename));
                         if let Some(kicad) = &config.kicad {
                             if let Err(e) =
                                 kicad::handle_archive(archive, &config.name, kicad).await
                             {
                                 log::error!("Failed to handle archive {:?}: {:?}", paths[0], e);
                             }
+                            log::info!("");
                         }
                     }
                     Err(SamacError::NotSamacFile) => {}
