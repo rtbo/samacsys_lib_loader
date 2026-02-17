@@ -1,9 +1,6 @@
 use std::{path::PathBuf, process::ExitCode};
 
-use notify::{
-    EventKind,
-    event::{AccessKind, AccessMode},
-};
+use notify::EventKind;
 
 use crate::{
     cli::EcadArgs,
@@ -46,7 +43,10 @@ async fn run() -> anyhow::Result<()> {
         ));
     }
 
-    log::info!("Watching download directory: {}", color::blue(&config.watch_dir.display()));
+    log::info!(
+        "Watching download directory: {}",
+        color::blue(&config.watch_dir.display())
+    );
 
     if config.kicad.is_none() {
         log::warn!("No configuration found for KiCad library. Exiting");
@@ -67,37 +67,53 @@ async fn run() -> anyhow::Result<()> {
             log::error!("Failed to receive watch event: {:?}", event);
             continue;
         };
-        match event {
-            notify::Event {
-                kind: EventKind::Access(AccessKind::Close(AccessMode::Write)),
-                paths,
-                ..
-            } if paths.len() > 0 => {
-                let samac_file = Archive::read_from_file(&paths[0]).await;
-                let filename = paths[0].file_name().unwrap_or_default().to_string_lossy();
-                match samac_file {
-                    Ok(archive) => {
-                        log::info!("Processing SamacSys archive: {}", color::green(&filename));
-                        if let Some(kicad) = &config.kicad {
-                            if let Err(e) =
-                                kicad::handle_archive(archive, &config.name, kicad).await
-                            {
-                                log::error!("Failed to handle archive {:?}: {:?}", paths[0], e);
-                            }
-                            log::info!("");
+        if is_processable_event(&event.kind) && !event.paths.is_empty() {
+            let samac_file = Archive::read_from_file(&event.paths[0]).await;
+            let filename = event.paths[0]
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy();
+            match samac_file {
+                Ok(archive) => {
+                    log::info!("Processing SamacSys archive: {}", color::green(&filename));
+                    if let Some(kicad) = &config.kicad {
+                        if let Err(e) = kicad::handle_archive(archive, &config.name, kicad).await {
+                            log::error!("Failed to handle archive {:?}: {:?}", event.paths[0], e);
                         }
+                        log::info!("");
                     }
-                    Err(SamacError::NotSamacFile) => {}
-                    Err(e) => log::error!("Failed to process file {:?}: {:?}", paths[0], e),
                 }
+                Err(SamacError::NotSamacFile) => {
+                    log::debug!(
+                        "File {:?} is not a SamacSys archive, ignoring",
+                        color::blue(&event.paths[0])
+                    );
+                }
+                Err(e) => log::error!("Failed to process file {:?}: {:?}", event.paths[0], e),
             }
-            _ => {}
+        } else {
+            log::debug!("Ignoring event: {:?}", event);
         }
     }
 
     log::info!("Shutting down...");
     watch_task.await?;
     Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn is_processable_event(kind: &EventKind) -> bool {
+    use notify::event::ModifyKind;
+    matches!(kind, EventKind::Modify(ModifyKind::Any))
+}
+
+#[cfg(not(target_os = "windows"))]
+fn is_processable_event(kind: &EventKind) -> bool {
+    use notify::event::{AccessKind, AccessMode};
+    matches!(
+        kind,
+        EventKind::Access(AccessKind::Close(AccessMode::Write))
+    )
 }
 
 async fn read_config(cli: Cli) -> anyhow::Result<Config> {

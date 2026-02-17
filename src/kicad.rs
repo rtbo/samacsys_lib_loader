@@ -99,6 +99,15 @@ impl TryFrom<Args> for Config {
     }
 }
 
+#[cfg(target_os = "windows")]
+async fn default_dir() -> PathBuf {
+    // on windows, we default to the kicad library in the AppData directory
+    dirs::home_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("kicad_library")
+}
+
+#[cfg(not(target_os = "windows"))]
 async fn default_dir() -> PathBuf {
     let kicad_dir = dirs::data_dir()
         .unwrap_or_else(|| PathBuf::from("."))
@@ -134,6 +143,17 @@ async fn default_dir() -> PathBuf {
         .join("kicad_library")
 }
 
+#[cfg(target_os = "windows")]
+pub async fn default_config() -> Config {
+    Config {
+        dir: default_dir().await,
+        model3d_subdir: None,
+        footprint_subdir: None,
+        symbol_subdir: None,
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
 pub async fn default_config() -> Config {
     Config {
         dir: default_dir().await,
@@ -176,7 +196,10 @@ impl Config {
     pub fn describe(&self, name: &str) {
         let fp = self.footprint_dir(name).display().to_string() + "/";
         let models = self.model3d_dir(name).display().to_string() + "/";
-        log::info!("Writing KiCad symbols to: {}", color::blue(&self.symbol_file(name).display()));
+        log::info!(
+            "Writing KiCad symbols to: {}",
+            color::blue(&self.symbol_file(name).display())
+        );
         log::info!("Writing KiCad footprints to: {}", color::blue(&fp));
         log::info!("Writing KiCad 3D models to: {}", color::blue(&models));
     }
@@ -220,7 +243,11 @@ pub async fn handle_archive(
         match entry.kind() {
             crate::samac::EntryKind::KicadSym => {
                 let output_path = config.symbol_file(libname);
-                log::info!("Extracting symbol {}\n -> {}", color::green(&file_name.to_string_lossy()), color::blue(&output_path.display()));
+                log::info!(
+                    "Extracting symbol {}\n -> {}",
+                    color::green(&file_name.to_string_lossy()),
+                    color::blue(&output_path.display())
+                );
                 if output_path.exists() {
                     // merge the existing symbol file with the new one
                     let sym_content = archive.extract_to_string(entry).await?;
@@ -234,13 +261,21 @@ pub async fn handle_archive(
             crate::samac::EntryKind::KicadMod => {
                 let output_dir = config.footprint_dir(libname);
                 let output_path = output_dir.join(file_name);
-                log::info!("Extracting footprint {}\n -> {}", color::green(&file_name.to_string_lossy()), color::blue(&output_path.display()));
+                log::info!(
+                    "Extracting footprint {}\n -> {}",
+                    color::green(&file_name.to_string_lossy()),
+                    color::blue(&output_path.display())
+                );
                 archive.extract_to_path(entry, output_path).await?;
             }
             crate::samac::EntryKind::Stp3d | crate::samac::EntryKind::Wrl3d => {
                 let output_dir = config.model3d_dir(libname);
                 let output_path = output_dir.join(file_name);
-                log::info!("Extracting 3D model {}\n -> {}", color::green(&file_name.to_string_lossy()), color::blue(&output_path.display()));
+                log::info!(
+                    "Extracting 3D model {}\n -> {}",
+                    color::green(&file_name.to_string_lossy()),
+                    color::blue(&output_path.display())
+                );
                 archive.extract_to_path(entry, output_path).await?;
             }
         }
